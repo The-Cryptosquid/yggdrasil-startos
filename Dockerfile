@@ -1,7 +1,7 @@
 # Yggdrasil from its tagged source, built the way upstream's own
 # contrib/docker/Dockerfile.multiarch does, plus the tools the package uses to
 # forward and firewall mesh traffic.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.23 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.25 AS build
 ARG YGGDRASIL_VERSION
 ARG YGGDRASIL_COMMIT
 RUN apk add --no-cache git

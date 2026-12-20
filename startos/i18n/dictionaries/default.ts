@@ -110,6 +110,7 @@ const dict = {
   'No peers connected. Peers connect through Tor: make sure the Tor service is running, or add peers that accept Tor.': 106,
   'Yggdrasil has no private key yet': 107,
   'Yggdrasil has no config yet': 108,
+  'Install and start Tor to load the public peers list through it': 109,
 } as const
 
 /**

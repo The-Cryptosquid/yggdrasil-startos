@@ -15,6 +15,8 @@ import {
 const { InputSpec, Value } = sdk
 
 const unavailable = 'unavailable'
+
+class TorUnavailable extends Error {}
 const notChosen = 'choose-privacy-first'
 
 /** Null only in Direct mode. */
@@ -23,7 +25,9 @@ async function proxyFor(effects: T.Effects) {
   if (privacy !== 'tor') return null
   const proxy = await sdk.host.getBridgeAddress(effects, torSocks).once()
   if (proxy === null)
-    throw new Error(i18n('Could not load the public peers list'))
+    throw new TorUnavailable(
+      i18n('Install and start Tor to load the public peers list through it'),
+    )
   return proxy
 }
 
@@ -49,7 +53,8 @@ const inputSpec = InputSpec.of({
           })
         }
       } catch (e) {
-        console.warn(`Public peers list unavailable: ${String(e)}`)
+        if (e instanceof TorUnavailable) values[unavailable] = e.message
+        else console.warn(`Public peers list unavailable: ${String(e)}`)
       }
     if (!Object.keys(values).length) {
       values[unavailable] = i18n('Could not load the public peers list')
@@ -115,6 +120,7 @@ export const addPublicPeers = sdk.Action.withInput(
         ),
       )
     }
+    const proxy = await proxyFor(effects)
     if (input.country === unavailable) {
       throw new Error(
         i18n(
@@ -123,7 +129,7 @@ export const addPublicPeers = sdk.Action.withInput(
         ),
       )
     }
-    const all = await fetchPublicPeers(await proxyFor(effects))
+    const all = await fetchPublicPeers(proxy)
     let peers = all[input.country] ?? []
     if (!peers.length) {
       throw new Error(

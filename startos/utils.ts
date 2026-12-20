@@ -4,8 +4,8 @@ import { socksHostId, socksPort } from 'tor-startos/startos/utils'
 import type { Privacy } from './fileModels/store.json'
 
 /** Upstream release built into the image (see UPDATING.md). */
-export const yggdrasilVersion = '0.5.15'
-export const yggdrasilCommit = '2c7f050fc5398ecd8ac5f77e9bb5bd91aa2e9e35'
+export const yggdrasilVersion = '0.5.16'
+export const yggdrasilCommit = 'acedffb4c5edd3bf256a3c299e5e5c167c96acc3'
 
 /** TCP port other Yggdrasil nodes connect to when incoming peering is on. */
 export const peerPort = 14242
@@ -336,7 +336,8 @@ const isIpHost = (hostname: string) =>
  * Tor's SOCKS proxy, and a peer that cannot (QUIC, WebSocket, another proxy)
  * is left out rather than dialled directly. Without a resolved Tor binding,
  * Tor mode dials no outbound peers. Direct, a peer that needs a local Tor
- * proxy is left out.
+ * proxy is left out. So is, in either mode, a peer whose pinned `?key=` is not
+ * a 32-byte hex key: Yggdrasil exits at startup on one.
  */
 export function runtimePeers(
   peers: string[],
@@ -351,6 +352,10 @@ export function runtimePeers(
     try {
       u = new URL(peer)
     } catch {
+      skipped.push(peer)
+      continue
+    }
+    if (!u.searchParams.getAll('key').every((k) => /^[0-9a-f]{64}$/i.test(k))) {
       skipped.push(peer)
       continue
     }
