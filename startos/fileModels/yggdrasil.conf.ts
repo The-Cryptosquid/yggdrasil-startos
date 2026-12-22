@@ -9,6 +9,10 @@ import { sdk } from '../sdk'
 const shape = z.looseObject({
   PrivateKey: z.string().optional().catch(undefined),
   Peers: z.array(z.string()).catch([]),
+  InterfacePeers: z
+    .record(z.string(), z.array(z.string()).nullable())
+    .nullish()
+    .catch(undefined),
   Listen: z.array(z.string()).catch([]),
   AllowedPublicKeys: z.array(z.string()).catch([]),
 })

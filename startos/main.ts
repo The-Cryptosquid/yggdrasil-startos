@@ -32,10 +32,10 @@ export const main = sdk.setupMain(async ({ effects }) => {
     privacy === 'tor'
       ? await sdk.host.getBridgeAddress(effects, torSocks).const()
       : null
-  const { dial, skipped } = runtimePeers(conf.Peers, privacy, proxy)
+  const { dial, skipped } = runtimePeers(conf, privacy, proxy)
   for (const p of skipped) console.warn(`Peer paused in ${privacy} mode: ${p}`)
-  // Peer routing and daemon startup must use the same parsed config snapshot.
-  const runConf = JSON.stringify({ ...conf, Peers: dial }, null, 2)
+  // Routing and startup must share a config snapshot.
+  const runConf = JSON.stringify({ ...conf, ...dial }, null, 2)
 
   // The reconciler restarts only what changed. Adding or removing a service
   // address touches the firewall rules and the forwarders, not Yggdrasil.

@@ -2,6 +2,7 @@ import { generateKeyPairSync } from 'node:crypto'
 import { connect } from 'node:net'
 import { socksHostId, socksPort } from 'tor-startos/startos/utils'
 import type { Privacy } from './fileModels/store.json'
+import type { YggdrasilConf } from './fileModels/yggdrasil.conf'
 
 /** Upstream release built into the image (see UPDATING.md). */
 export const yggdrasilVersion = '0.5.16'
@@ -331,57 +332,91 @@ const isLocalProxy = (host: string) =>
 const isIpHost = (hostname: string) =>
   /^[\d.]+$/.test(hostname) || hostname.startsWith('[')
 
-/**
- * The peers Yggdrasil actually dials. Through Tor, every peer goes through
- * Tor's SOCKS proxy, and a peer that cannot (QUIC, WebSocket, another proxy)
- * is left out rather than dialled directly. Without a resolved Tor binding,
- * Tor mode dials no outbound peers. Direct, a peer that needs a local Tor
- * proxy is left out. So is, in either mode, a peer whose pinned `?key=` is not
- * a 32-byte hex key: Yggdrasil exits at startup on one.
- */
-export function runtimePeers(
-  peers: string[],
+const scopedIpv6Authority =
+  /^([a-z][\da-z+.-]*:\/\/(?:[^/?#@]*@)?\[[\da-f:.]+)%25((?:[^%/?#[\]]|%[0-7][\da-f])+)(?=\])/i
+
+// WHATWG URL rejects IPv6 zone IDs accepted by Yggdrasil.
+function directPeerParseView(peer: string): string {
+  return peer.replace(
+    scopedIpv6Authority,
+    (scoped, prefix: string, zone: string) => {
+      const zoneChars = decodeURIComponent(zone.replace(/%(?:20|25)/g, ''))
+      return /^[-\w.~!$&'()*+,;=:<>"\u0080-\uffff]*$/.test(zoneChars)
+        ? prefix
+        : scoped
+    },
+  )
+}
+
+function peerDialUrl(
+  peer: string,
   privacy: Privacy,
   proxy: string | null,
-): { dial: string[]; skipped: string[] } {
-  if (privacy === 'tor' && proxy === null) return { dial: [], skipped: peers }
-  const dial: string[] = []
-  const skipped: string[] = []
-  for (const peer of peers) {
-    let u: URL
-    try {
-      u = new URL(peer)
-    } catch {
-      skipped.push(peer)
-      continue
-    }
-    if (!u.searchParams.getAll('key').every((k) => /^[0-9a-f]{64}$/i.test(k))) {
-      skipped.push(peer)
-      continue
-    }
-    const scheme = u.protocol.replace(/:$/, '')
-    const target = `${u.pathname.replace(/^\/+/, '')}${u.search}`
-    if (privacy === 'direct') {
-      if (scheme.startsWith('socks') && isLocalProxy(u.host)) skipped.push(peer)
-      else dial.push(peer)
-      continue
-    }
-    if (scheme === 'tcp') {
-      dial.push(`socks://${proxy}/${u.host}${u.search}`)
-    } else if (scheme === 'tls') {
-      // Through a proxy Yggdrasil names the proxy in TLS SNI; name the peer.
+): string | null {
+  let u: URL
+  try {
+    u = new URL(privacy === 'direct' ? directPeerParseView(peer) : peer)
+  } catch {
+    return null
+  }
+  if (!u.searchParams.getAll('key').every((k) => /^[0-9a-f]{64}$/i.test(k))) {
+    return null
+  }
+  const scheme = u.protocol.replace(/:$/, '')
+  if (privacy === 'direct') {
+    return scheme.startsWith('socks') && isLocalProxy(u.host) ? null : peer
+  }
+  if (proxy === null) return null
+
+  switch (scheme) {
+    case 'tcp':
+      return `socks://${proxy}/${u.host}${u.search}`
+    case 'tls': {
+      // Yggdrasil defaults TLS SNI to the proxy hostname.
       const q = new URLSearchParams(u.search)
       if (!q.has('sni') && !isIpHost(u.hostname)) q.set('sni', u.hostname)
       const qs = q.toString()
-      dial.push(`sockstls://${proxy}/${u.host}${qs ? `?${qs}` : ''}`)
-    } else if (
-      (scheme === 'socks' || scheme === 'sockstls') &&
-      isLocalProxy(u.host)
-    ) {
-      dial.push(`${scheme}://${proxy}/${target}`)
-    } else {
-      skipped.push(peer)
+      return `sockstls://${proxy}/${u.host}${qs ? `?${qs}` : ''}`
     }
+    case 'socks':
+    case 'sockstls': {
+      if (!isLocalProxy(u.host)) return null
+      const target = `${u.pathname.replace(/^\/+/, '')}${u.search}`
+      return `${scheme}://${proxy}/${target}`
+    }
+    default:
+      return null
+  }
+}
+
+/**
+ * Outbound peer lists for startup and the saved addresses left out.
+ * A malformed pin pauses the whole peer; Yggdrasil treats it as fatal.
+ * Direct mode preserves IPv6 zone IDs on peer addresses.
+ * Tor mode omits any peer it cannot dial through the resolved Tor proxy.
+ */
+export function runtimePeers(
+  saved: Pick<YggdrasilConf, 'Peers' | 'InterfacePeers'>,
+  privacy: Privacy,
+  proxy: string | null,
+) {
+  const skipped: string[] = []
+  const route = (peers: string[]) => {
+    const addresses: string[] = []
+    for (const peer of peers) {
+      const address = peerDialUrl(peer, privacy, proxy)
+      if (address === null) skipped.push(peer)
+      else addresses.push(address)
+    }
+    return addresses
+  }
+  const dial = {
+    Peers: route(saved.Peers),
+    InterfacePeers: Object.fromEntries(
+      Object.entries(saved.InterfacePeers ?? {}).map(
+        ([name, peers]) => [name, route(peers ?? [])] as const,
+      ),
+    ),
   }
   return { dial, skipped }
 }

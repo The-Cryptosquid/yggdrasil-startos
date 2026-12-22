@@ -18,7 +18,12 @@ const peeringTask = `${manifest.id}:${addPublicPeers.id}`
 export const watchPeering = sdk.setupOnInit(async (effects) => {
   const chosen = await storeJson.read((s) => s.privacyChosen).const(effects)
   const isolated = await yggdrasilConf
-    .read((c) => c.Peers.length === 0 && c.Listen.length === 0)
+    .read(
+      (c) =>
+        c.Peers.length === 0 &&
+        c.Listen.length === 0 &&
+        !Object.values(c.InterfacePeers ?? {}).some((peers) => peers?.length),
+    )
     .const(effects)
 
   if (!chosen) {

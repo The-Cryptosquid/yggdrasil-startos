@@ -59,14 +59,19 @@ export const networkPrivacy = sdk.Action.withInput(
   async ({ effects, input }) => {
     const privacy = input.privacy === 'tor' ? 'tor' : 'direct'
     await writeStore(effects, { privacy, privacyChosen: true })
-    const peers = (await yggdrasilConf.read((c) => c.Peers).once()) ?? []
+    const conf = await yggdrasilConf.read().once()
     const proxy =
       privacy === 'tor'
         ? await sdk.host.getBridgeAddress(effects, torSocks).once()
         : null
-    const { dial, skipped } = runtimePeers(peers, privacy, proxy)
-    const incoming =
-      ((await yggdrasilConf.read((c) => c.Listen).once()) ?? []).length > 0
+    const { dial, skipped } = runtimePeers(
+      conf ?? { Peers: [] },
+      privacy,
+      proxy,
+    )
+    const peerCount =
+      dial.Peers.length + Object.values(dial.InterfacePeers).flat().length
+    const incoming = (conf?.Listen.length ?? 0) > 0
     const notes =
       privacy === 'tor'
         ? [
@@ -106,7 +111,7 @@ export const networkPrivacy = sdk.Action.withInput(
             type: 'single' as const,
             name: i18n('Peers in use'),
             description: null,
-            value: String(dial.length),
+            value: String(peerCount),
             masked: false,
             copyable: false,
             qr: false,
